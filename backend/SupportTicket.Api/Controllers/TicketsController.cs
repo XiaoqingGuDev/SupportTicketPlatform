@@ -1,0 +1,167 @@
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SupportTicket.Api.Data;
+using SupportTicket.Api.DTOs;
+using SupportTicket.Api.Entities;
+
+namespace SupportTicket.Api.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    [Authorize]
+    public class TicketsController : ControllerBase
+    {
+        private readonly AppDbContext _dbContext;
+        private readonly ICurrentTenantService _currentTenantService;
+
+        public TicketsController(AppDbContext dbContext, ICurrentTenantService currentTenantService)
+        {
+            _dbContext = dbContext;
+            _currentTenantService = currentTenantService;
+        }
+
+        [HttpGet]
+        public async Task<ActionResult<PagedTicketResponseDto>> GetTickets(
+            [FromBody] TicketStatus? status,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 10)
+        {
+            var tenantId = _currentTenantService.TenantId;
+            if (!tenantId.HasValue)
+            {
+                return Forbid();
+            }
+
+            page = page < 1 ? 1 : page;
+            pageSize = pageSize < 1 ? 10 : Math.Min(pageSize, 50);
+
+            IQueryable<Ticket> query = _dbContext.Tickets.AsNoTracking();
+
+            if (status.HasValue)
+            {
+                query = query.Where(t => t.Status == status.Value);
+            }
+
+            int totalCount = await query.CountAsync();
+
+            var tickets = await query
+                .OrderByDescending(t => t.CreatedAt)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(t => new TicketDto
+                {
+                    Id = t.Id,
+                    TenantId = t.TenantId,
+                    Title = t.Title,
+                    Description = t.Description,
+                    Status = t.Status,
+                    Priority = t.Priority,
+                    CreatedAt = t.CreatedAt,
+                    DueAt = t.DueAt
+                })                
+                .ToListAsync();
+
+            return Ok(new PagedTicketResponseDto
+            {
+                Items = tickets,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize
+            });
+        }
+
+        [HttpPost]
+        public async Task<ActionResult<TicketDto>> CreateTicket([FromBody] CreateTicketRequestDto request)
+        {
+            var tenantId = _currentTenantService.TenantId;
+            if (!tenantId.HasValue)
+            {
+                return Forbid();
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Title))
+            {
+                return BadRequest("Title is required.");
+            }
+
+            var ticket = new Ticket
+            {
+                TenantId = tenantId.Value,
+                Title = request.Title,
+                Description = request.Description,
+                Status = TicketStatus.Open,
+                Priority = request.Priority,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _dbContext.Tickets.Add(ticket);
+            await _dbContext.SaveChangesAsync();
+
+            return CreatedAtAction(nameof(GetTickets), new { id = ticket.Id }, new TicketDto
+            {
+                Id = ticket.Id,
+                TenantId = ticket.TenantId,
+                Title = ticket.Title,
+                Description = ticket.Description,
+                Status = ticket.Status,
+                Priority = ticket.Priority,
+                CreatedAt = ticket.CreatedAt,
+                DueAt = ticket.DueAt
+            });
+        }
+
+        [HttpPatch("{id:int}/status")]
+        public async Task<ActionResult<TicketDto>> UpdateTicketStatus(int id, [FromBody] UpdateTicketRequestDto request)
+        {
+            var tenantId = _currentTenantService.TenantId;
+            if (!tenantId.HasValue)
+            {
+                return Forbid();
+            }
+            var ticket = await _dbContext.Tickets.FirstOrDefaultAsync(t => t.Id == id);
+            if (ticket == null)
+            {
+                return NotFound();
+            }
+            if(!IsValidStatusTransition(ticket.Status, request.Status ))
+            {
+                return BadRequest($"Invalid status transition from {ticket.Status} to {request.Status}.");
+            }
+            if (!IsValidStatusTransition(ticket.Status, request.Status))
+            {
+                return BadRequest($"Invalid status transition from {ticket.Status} to {request.Status}.");
+            }
+
+            ticket.Status = request.Status;
+            await _dbContext.SaveChangesAsync();
+
+            return Ok(new TicketDto
+            {
+                Id = ticket.Id,
+                TenantId = ticket.TenantId,
+                Title = ticket.Title,
+                Description = ticket.Description,
+                Status = ticket.Status,
+                Priority = ticket.Priority,
+                CreatedAt = ticket.CreatedAt,
+                DueAt = ticket.DueAt
+            });
+        }
+
+        private static bool IsValidStatusTransition(TicketStatus currentStatus, TicketStatus nextStatus)
+        {
+            if (currentStatus == nextStatus)
+            {
+                return true;
+            }
+
+            if (currentStatus == TicketStatus.Closed && nextStatus != TicketStatus.Open)
+            {
+                return false;
+            }
+
+            return true;
+        }
+    }
+}
