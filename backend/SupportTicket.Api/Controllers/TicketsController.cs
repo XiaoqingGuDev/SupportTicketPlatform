@@ -71,6 +71,39 @@ namespace SupportTicket.Api.Controllers
             });
         }
 
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<TicketDto>> GetTicketById(int id)
+        {
+            var tenantId = _currentTenantService.TenantId;
+            if (!tenantId.HasValue)
+            {
+                return Forbid();
+            }
+
+            var ticket = await _dbContext.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == id && t.TenantId == tenantId.Value)
+                .Select(t => new TicketDto
+                {
+                    Id = t.Id,
+                    TenantId = t.TenantId,
+                    Title = t.Title,
+                    Description = t.Description,
+                    Status = t.Status,
+                    Priority = t.Priority,
+                    CreatedAt = t.CreatedAt,
+                    DueAt = t.DueAt
+                })
+                .FirstOrDefaultAsync();
+
+            if (ticket == null)
+            {
+                return NotFound();
+            }
+
+            return Ok(ticket);
+        }
+
         [HttpPost]
         public async Task<ActionResult<TicketDto>> CreateTicket([FromBody] CreateTicketRequestDto request)
         {
