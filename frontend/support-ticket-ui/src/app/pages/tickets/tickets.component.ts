@@ -9,6 +9,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatOptionModule } from '@angular/material/core';
 import { TicketService } from '../../core/ticket.service';
+import { TICKET_STATUS_LABELS, TicketStatus } from '../../core/ticket.models';
 
 @Component({
   selector: 'app-tickets',
@@ -158,14 +159,8 @@ export class TicketsComponent implements OnInit {
     });
   }
 
-  getStatusText(status: number): string {
-    const statusMap: Record<number, string> = {
-      0: '新建',
-      1: '处理中',
-      2: '已解决',
-      3: '已关闭'
-    };
-    return statusMap[status] ?? `状态 ${status}`;
+  getStatusText(status: TicketStatus): string {
+    return TICKET_STATUS_LABELS[status] ?? `状态 ${status}`;
   }
 
   getPriorityText(priority: number): string {

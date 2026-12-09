@@ -152,15 +152,21 @@ namespace SupportTicket.Api.Controllers
             {
                 return Forbid();
             }
-            var ticket = await _dbContext.Tickets.FirstOrDefaultAsync(t => t.Id == id);
+
+            // 枚举绑定不会拒绝未定义的数值（如 99），需显式校验
+            if (!Enum.IsDefined(typeof(TicketStatus), request.Status))
+            {
+                return BadRequest($"Invalid status value: {(int)request.Status}.");
+            }
+
+            // 与 GetTicketById 保持一致：除全局查询过滤器外，再显式限定 TenantId
+            var ticket = await _dbContext.Tickets
+                .FirstOrDefaultAsync(t => t.Id == id && t.TenantId == tenantId.Value);
             if (ticket == null)
             {
                 return NotFound();
             }
-            if(!IsValidStatusTransition(ticket.Status, request.Status ))
-            {
-                return BadRequest($"Invalid status transition from {ticket.Status} to {request.Status}.");
-            }
+
             if (!IsValidStatusTransition(ticket.Status, request.Status))
             {
                 return BadRequest($"Invalid status transition from {ticket.Status} to {request.Status}.");
@@ -182,19 +188,25 @@ namespace SupportTicket.Api.Controllers
             });
         }
 
+        // 合法状态流转表（前端 ticket.models.ts 中的 ALLOWED_STATUS_TRANSITIONS 需与此保持一致）
+        private static readonly Dictionary<TicketStatus, TicketStatus[]> AllowedTransitions = new()
+        {
+            [TicketStatus.Open]       = new[] { TicketStatus.InProgress, TicketStatus.Resolved, TicketStatus.Closed },
+            [TicketStatus.InProgress] = new[] { TicketStatus.Open, TicketStatus.Resolved, TicketStatus.Closed },
+            [TicketStatus.Resolved]   = new[] { TicketStatus.InProgress, TicketStatus.Closed },
+            [TicketStatus.Closed]     = new[] { TicketStatus.Open }
+        };
+
         private static bool IsValidStatusTransition(TicketStatus currentStatus, TicketStatus nextStatus)
         {
+            // 同状态视为幂等的空操作
             if (currentStatus == nextStatus)
             {
                 return true;
             }
 
-            if (currentStatus == TicketStatus.Closed && nextStatus != TicketStatus.Open)
-            {
-                return false;
-            }
-
-            return true;
+            return AllowedTransitions.TryGetValue(currentStatus, out TicketStatus[]? allowed)
+                && allowed.Contains(nextStatus);
         }
     }
 }

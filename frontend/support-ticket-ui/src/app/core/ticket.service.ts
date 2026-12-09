@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { TicketDto, UpdateTicketRequestDto } from './ticket.models';
 
 @Injectable({
   providedIn: 'root'
@@ -29,6 +30,10 @@ export class TicketService {
 	priority: number;
   }): Observable<any> {
     return this.http.post<any>(this.baseUrl, payload);
+  }
+
+  updateTicketStatus(id: number | string, payload: UpdateTicketRequestDto): Observable<TicketDto> {
+    return this.http.patch<TicketDto>(`${this.baseUrl}/${id}/status`, payload);
   }
 }
 
